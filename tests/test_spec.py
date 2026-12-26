@@ -64,6 +64,65 @@ class SpecTest(unittest.TestCase):
         with self.assertRaises(spec_mod.SpecHata):
             spec_mod.dogrula(spec)
 
+    def test_bilinmeyen_ust_alan_reddedilir(self):
+        spec = self._gecerli()
+        spec["kaynakcaa"] = False
+        with self.assertRaises(spec_mod.SpecHata):
+            spec_mod.dogrula(spec)
+
+    def test_bilinmeyen_oge_alani_reddedilir(self):
+        spec = self._gecerli()
+        spec["ogeler"][0]["fazla"] = 1
+        with self.assertRaises(spec_mod.SpecHata):
+            spec_mod.dogrula(spec)
+
+    def test_gecersiz_tip_tipi_reddedilir(self):
+        spec = self._gecerli()
+        spec["ogeler"][0]["tip"] = []
+        with self.assertRaises(spec_mod.SpecHata):
+            spec_mod.dogrula(spec)
+
+    def test_bilinmeyen_parca_alani_reddedilir(self):
+        spec = self._gecerli()
+        spec["ogeler"][1]["parcalar"][0]["fazla"] = 1
+        with self.assertRaises(spec_mod.SpecHata):
+            spec_mod.dogrula(spec)
+
+    def test_yan_yana_iki_atif_reddedilir(self):
+        spec = self._gecerli()
+        spec["ogeler"][1]["parcalar"] = [
+            {"c": ["ABCD1234"]},
+            {"t": ""},
+            {"c": ["EFGH5678"]},
+        ]
+        with self.assertRaises(spec_mod.SpecHata):
+            spec_mod.dogrula(spec)
+
+    def test_atifla_baslayan_ve_sadece_atif_olan_paragraf(self):
+        spec = {
+            "baslik": "Deneme",
+            "ogeler": [
+                {"tip": "p", "parcalar": [{"c": ["ABCD1234"]}]},
+                {
+                    "tip": "p",
+                    "parcalar": [
+                        {"c": ["EFGH5678"]},
+                        {"t": " Metin devam ediyor."},
+                    ],
+                },
+            ],
+        }
+        spec_mod.dogrula(spec)
+        self.assertEqual(
+            spec_mod.anahtarlari_cikar(spec), ["ABCD1234", "EFGH5678"]
+        )
+
+    def test_bos_kaynakca_basligi_reddedilir(self):
+        spec = self._gecerli()
+        spec["kaynakcaBasligi"] = " "
+        with self.assertRaises(spec_mod.SpecHata):
+            spec_mod.dogrula(spec)
+
     def test_ornek_dosya_gecerli(self):
         kok = Path(__file__).resolve().parents[1]
         spec = json.loads((kok / "examples" / "spec.ornek.json").read_text(encoding="utf-8"))

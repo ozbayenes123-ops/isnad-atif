@@ -38,6 +38,13 @@ def _istek(url: str, timeout: float = 30.0):
         ) from exc
 
 
+def _json_oku(yanit, baglam: str):
+    try:
+        return json.loads(yanit.read().decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ZoteroHata("Zotero yanıtı okunamadı (%s): %s" % (baglam, exc)) from exc
+
+
 def api_durumu(api_url: str, timeout: float = 3.0) -> dict:
     """Yerel API'yi yoklar; sürüm ve durum bilgisini döndürür."""
     url = "%s/api/users/0/items?limit=1" % api_url
@@ -57,16 +64,19 @@ def api_durumu(api_url: str, timeout: float = 3.0) -> dict:
 def _sqlite_kopyasi(zotero_dizin: Path):
     """Zotero açıkken kilitli veritabanının geçici kopyasını açar, sonra siler."""
     kaynak = zotero_dizin / "zotero.sqlite"
-    if not kaynak.exists():
+    if not kaynak.is_file():
         raise ZoteroHata("Zotero veritabanı bulunamadı: %s" % kaynak)
     with tempfile.TemporaryDirectory(prefix="isnad-atif-") as gecici:
         hedef = Path(gecici) / "zotero.sqlite"
-        shutil.copy2(kaynak, hedef)
-        for ek in ("-wal", "-shm"):
-            yan = zotero_dizin / ("zotero.sqlite" + ek)
-            if yan.exists():
-                shutil.copy2(yan, Path(gecici) / ("zotero.sqlite" + ek))
-        con = sqlite3.connect(str(hedef))
+        try:
+            shutil.copy2(kaynak, hedef)
+            for ek in ("-wal", "-shm"):
+                yan = zotero_dizin / ("zotero.sqlite" + ek)
+                if yan.exists():
+                    shutil.copy2(yan, Path(gecici) / ("zotero.sqlite" + ek))
+            con = sqlite3.connect(str(hedef))
+        except (OSError, sqlite3.Error) as exc:
+            raise ZoteroHata("Zotero veritabanı kopyalanamadı/açılamadı: %s" % exc) from exc
         try:
             yield con
         finally:
@@ -93,22 +103,30 @@ def veri_topla(
         )
         url = "%s/api/users/0/items?%s" % (api_url, sorgu)
         with _istek(url) as yanit:
-            try:
-                items = json.loads(yanit.read().decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-                raise ZoteroHata(
-                    "Zotero yanıtı okunamadı (%s): %s" % (k, exc)
-                ) from exc
-        if not items:
+            items = _json_oku(yanit, k)
+        if not isinstance(items, list) or not items:
             raise ZoteroHata("Zotero'da bulunamayan itemKey: %s" % k)
+        if not isinstance(items[0], dict):
+            raise ZoteroHata("Zotero'da geçersiz kayıt verisi: %s" % k)
         csl[k] = items[0]
 
-    with _sqlite_kopyasi(zotero_dizin) as con:
-        yer_tutucu = ",".join("?" * len(anahtarlar))
-        satirlar = con.execute(
-            "SELECT itemID, key FROM items WHERE key IN (%s)" % yer_tutucu,
-            anahtarlar,
-        ).fetchall()
+    try:
+        with _sqlite_kopyasi(zotero_dizin) as con:
+            yer_tutucu = ",".join("?" * len(anahtarlar))
+            satirlar = con.execute(
+                "SELECT itemID, key FROM items WHERE key IN (%s)" % yer_tutucu,
+                anahtarlar,
+            ).fetchall()
+            try:
+                satir = con.execute(
+                    "SELECT value FROM settings "
+                    "WHERE setting='account' AND key='localUserKey'"
+                ).fetchone()
+            except sqlite3.Error:
+                satir = None
+            yerel_kullanici = satir[0] if satir and satir[0] else None
+    except sqlite3.Error as exc:
+        raise ZoteroHata("Zotero sqlite okunamadı: %s" % exc) from exc
     ids = {k: int(i) for i, k in satirlar}
     eksik = [k for k in anahtarlar if k not in ids]
     if eksik:
@@ -116,27 +134,29 @@ def veri_topla(
             "Zotero sqlite'ında bulunamayan itemKey'ler: %s" % ", ".join(eksik)
         )
 
-    uri_tabani = next(
-        (
-            it["id"].rsplit("/items/", 1)[0]
-            for it in csl.values()
-            if isinstance(it.get("id"), str) and "/items/" in it["id"]
-        ),
-        None,
+    # Yerel kullanıcı anahtarı sqlite'tan gelir; API'deki BetterBibTeX
+    # citation-key'leri URI tabanını bozamaz.
+    uri_tabani = (
+        "http://zotero.org/users/local/%s" % yerel_kullanici
+        if yerel_kullanici
+        else None
     )
     if not uri_tabani:
-        # Tüm atıflanan kayıtlarda id, BetterBibTeX citation-key'i olabilir;
-        # gerçek kütüphane URI tabanını kütüphanedeki başka bir kayıttan al.
+        # Çok eski/istisnai kütüphanelerde settings kaydı yoksa API'den örnek al.
         sorgu = urllib.parse.urlencode(
             {"itemType": "-attachment", "format": "csljson", "limit": "30"}
         )
         with _istek("%s/api/users/0/items?%s" % (api_url, sorgu)) as yanit:
-            ornek = json.loads(yanit.read().decode("utf-8"))
+            ornek = _json_oku(yanit, "URI tabanı")
+        if not isinstance(ornek, list):
+            raise ZoteroHata("Zotero kütüphane URI tabanı okunamadı.")
         uri_tabani = next(
             (
                 it["id"].rsplit("/items/", 1)[0]
                 for it in ornek
-                if isinstance(it.get("id"), str) and "/items/" in it["id"]
+                if isinstance(it, dict)
+                and isinstance(it.get("id"), str)
+                and "/items/" in it["id"]
             ),
             None,
         )

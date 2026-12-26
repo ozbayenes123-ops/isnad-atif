@@ -1,7 +1,7 @@
 """Bu depodaki skill'i Agent Plugins 1.0.0 paketine çevirir.
 
 Kullanım:
-    python scripts/plugin-olustur.py <hedef-klasor> [--surum 0.1.0]
+    python scripts/plugin-olustur.py <hedef-klasor> [--surum 0.2.0]
 
 Paket yapısı (agent-plugins.org/schemas/1.0.0):
     <hedef>/
@@ -39,7 +39,7 @@ def main():
         print(__doc__)
         return 2
     hedef = os.path.abspath(os.path.expanduser(sys.argv[1]))
-    surum = "0.1.0"
+    surum = "0.2.0"
     if "--surum" in sys.argv:
         surum = sys.argv[sys.argv.index("--surum") + 1]
 

@@ -37,8 +37,42 @@ def _wc_gerekli() -> str:
     return wc
 
 
+def _stil_gerekli(zdir: Path | None = None) -> Path:
+    stil = paths.stil_dosyasi(zdir)
+    if not stil.is_file():
+        raise WordcraftHata(
+            "Zotero styles klasöründe isnad-dipnotlu.csl yok: %s\n"
+            "Kurmak için: isnad-atif stil-kur" % stil
+        )
+    return stil
+
+
 def _veri_dosyasi(ad: str):
     return files("isnad_atif") / "data" / ad
+
+
+def _stil_ayni(a: bytes, b: bytes) -> bool:
+    # Git Windows çıkışı LF'yi CRLF'ye çevirebilir; içerik aynı sayılır.
+    return a.replace(b"\r\n", b"\n") == b.replace(b"\r\n", b"\n")
+
+
+def _stil_guncel_mi(stil: Path) -> bool:
+    try:
+        return _stil_ayni(
+            stil.read_bytes(), _veri_dosyasi("%s.csl" % STIL).read_bytes()
+        )
+    except OSError:
+        return False
+
+
+def _stil_uyar(stil: Path) -> None:
+    if not _stil_guncel_mi(stil):
+        print(
+            "UYARI: Zotero'daki isnad-dipnotlu.csl gömülü kopyadan farklı. "
+            "Son biçim Zotero'daki stile göre üretilir; güncellemek için: "
+            "isnad-atif stil-kur --force",
+            file=sys.stderr,
+        )
 
 
 def cmd_doctor(_args: argparse.Namespace) -> int:
@@ -85,18 +119,23 @@ def cmd_doctor(_args: argparse.Namespace) -> int:
     # Zotero veri dizini ve stil
     zd = paths.zotero_veri_dizini()
     print("  Zotero veri dizini: %s" % zd)
-    if not zd.exists():
+    if not zd.is_dir():
         sorunlar.append("Zotero veri dizini bulunamadı")
         print("  [HATA] Zotero veri dizini yok (ZOTERO_DATA_DIR ile belirtin)")
     else:
-        if (zd / "zotero.sqlite").exists():
+        if (zd / "zotero.sqlite").is_file():
             print("  [OK] zotero.sqlite bulundu")
         else:
             sorunlar.append("zotero.sqlite bulunamadı")
             print("  [HATA] zotero.sqlite yok: %s" % (zd / "zotero.sqlite"))
         stil = paths.stil_dosyasi(zd)
-        if stil.exists():
+        if stil.is_file():
             print("  [OK] Zotero stil dosyası: %s" % stil)
+            if not _stil_guncel_mi(stil):
+                print(
+                    "  [UYARI] Zotero stili gömülü kopyadan farklı; "
+                    "güncellemek için: isnad-atif stil-kur --force"
+                )
         else:
             sorunlar.append("Zotero styles klasöründe isnad-dipnotlu.csl yok")
             print("  [HATA] Zotero stil dosyası yok: %s" % stil)
@@ -156,14 +195,20 @@ def cmd_doctor(_args: argparse.Namespace) -> int:
 
 
 def cmd_stil_kur(args: argparse.Namespace) -> int:
-    hedef = paths.stil_dosyasi()
+    zdir = paths.zotero_veri_dizini()
+    if not zdir.is_dir():
+        raise WordcraftHata(
+            "Zotero veri dizini bulunamadı: %s\n"
+            "ZOTERO_DATA_DIR ile Zotero veri klasörünü belirtin." % zdir
+        )
+    hedef = paths.stil_dosyasi(zdir)
     hedef.parent.mkdir(parents=True, exist_ok=True)
     with as_file(_veri_dosyasi("%s.csl" % STIL)) as kaynak:
         kaynak = Path(kaynak)
         kaynak_bayt = kaynak.read_bytes()
         if hedef.exists():
             mevcut_bayt = hedef.read_bytes()
-            if mevcut_bayt == kaynak_bayt:
+            if _stil_ayni(mevcut_bayt, kaynak_bayt):
                 print("Stil zaten güncel: %s" % hedef)
                 return 0
             if not args.force:
@@ -171,10 +216,13 @@ def cmd_stil_kur(args: argparse.Namespace) -> int:
                     "Zotero'da farklı bir isnad-dipnotlu.csl var: %s\n"
                     "Gömülü kopyayla değiştirmek için --force kullanın." % hedef
                 )
-                return 0
+                return 1
             print("Mevcut stil gömülü kopyayla değiştiriliyor (--force).")
         shutil.copyfile(kaynak, hedef)
-    print("Stil kuruldu: %s" % hedef)
+    print(
+        "Stil kuruldu: %s\n"
+        "Zotero açıksa stil listesinin yenilenmesi için Zotero'yu yeniden başlatın." % hedef
+    )
     return 0
 
 
@@ -185,17 +233,16 @@ def cmd_build(args: argparse.Namespace) -> int:
         raise SpecHata("Spec dosyası bulunamadı: %s" % spec_yolu)
     try:
         spec = json.loads(spec_yolu.read_text(encoding="utf-8"))
+    except UnicodeDecodeError as exc:
+        raise SpecHata("Spec UTF-8 değil (%s): %s" % (spec_yolu, exc)) from exc
     except json.JSONDecodeError as exc:
         raise SpecHata("Spec geçersiz JSON (%s): %s" % (spec_yolu, exc)) from exc
+    except OSError as exc:
+        raise SpecHata("Spec okunamadı (%s): %s" % (spec_yolu, exc)) from exc
 
     zdir = paths.zotero_veri_dizini()
     api = paths.zotero_api_adresi()
-    stil = paths.stil_dosyasi(zdir)
-    if not stil.exists():
-        raise WordcraftHata(
-            "Zotero styles klasöründe isnad-dipnotlu.csl yok: %s\n"
-            "Kurmak için: isnad-atif stil-kur" % stil
-        )
+    _stil_uyar(_stil_gerekli(zdir))
     font_body, font_head = paths.fontlar()
     sonuc = wordcraft.belge_uret(
         spec,
@@ -206,6 +253,7 @@ def cmd_build(args: argparse.Namespace) -> int:
         font_duzelt_uygula=args.font_duzelt,
         font_body=font_body,
         font_head=font_head,
+        uzerine_yaz=args.force,
     )
     ozet = dogrula.belge_dogrula(
         sonuc["dosya"],
@@ -222,12 +270,11 @@ def cmd_build(args: argparse.Namespace) -> int:
         )
     )
     if not args.atla_dogrulama:
-        p = wordcraft._calistir(wc, ["validate", sonuc["dosya"]], timeout=300)
-        cikti = (p.stdout or p.stderr or "").strip()
-        print("wordcraft-cli validate: %s" % (cikti or ("exit=%s" % p.returncode)))
-        if p.returncode != 0:
+        kod, cikti = wordcraft.validate_belge(wc, sonuc["dosya"])
+        print("wordcraft-cli validate: %s" % (cikti or ("exit=%s" % kod)))
+        if kod != 0:
             raise dogrula.DogrulamaHata(
-                "wordcraft-cli validate başarısız (exit=%s)." % p.returncode
+                "wordcraft-cli validate başarısız (exit=%s)." % kod
             )
     print("yazıldı: %s" % sonuc["dosya"])
     return 0
@@ -235,6 +282,7 @@ def cmd_build(args: argparse.Namespace) -> int:
 
 def cmd_refresh(args: argparse.Namespace) -> int:
     wc = _wc_gerekli()
+    _stil_uyar(_stil_gerekli(paths.zotero_veri_dizini()))
     wordcraft.refresh(args.dosya, wc=wc, api_url=paths.zotero_api_adresi())
     return 0
 
@@ -253,12 +301,15 @@ def cmd_validate(args: argparse.Namespace) -> int:
     )
     wc = paths.wordcraft_cli_bul()
     if not wc or not paths.komut_mevcut_mu(wc):
-        print("[UYARI] WordCraft CLI bulunamadı; dış doğrulama atlandı.", file=sys.stderr)
+        print(
+            "[UYARI] WordCraft CLI bulunamadı; iç doğrulama geçti, "
+            "dış doğrulama atlandı.",
+            file=sys.stderr,
+        )
         return 0
-    p = wordcraft._calistir(wc, ["validate", str(dosya.resolve())], timeout=300)
-    cikti = (p.stdout or p.stderr or "").strip()
-    print("wordcraft-cli validate: %s" % (cikti or ("exit=%s" % p.returncode)))
-    return 0 if p.returncode == 0 else 1
+    kod, cikti = wordcraft.validate_belge(wc, str(dosya.resolve()))
+    print("wordcraft-cli validate: %s" % (cikti or ("exit=%s" % kod)))
+    return 0 if kod == 0 else 1
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -279,6 +330,11 @@ def _parser() -> argparse.ArgumentParser:
         "--font-duzelt",
         action="store_true",
         help="Aptos fontunu Times New Roman/Cambria ile değiştirir",
+    )
+    b.add_argument(
+        "--force",
+        action="store_true",
+        help="Var olan çıktı dosyasının üzerine yazar",
     )
     b.add_argument(
         "--atla-dogrulama",

@@ -67,7 +67,7 @@ def wordcraft_cli_bul() -> str | None:
         ]
 
     for aday in adaylar:
-        if aday.exists():
+        if aday.is_file():
             return str(aday)
     return None
 
@@ -77,7 +77,7 @@ def komut_mevcut_mu(yol: str | None) -> bool:
     if not yol:
         return False
     genisletilmis = os.path.expandvars(os.path.expanduser(yol))
-    return Path(genisletilmis).exists() or shutil.which(genisletilmis) is not None
+    return Path(genisletilmis).is_file() or shutil.which(genisletilmis) is not None
 
 
 def zotero_veri_dizini() -> Path:

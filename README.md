@@ -57,6 +57,7 @@ plugin.json         Agent Plugins 1.0.0 manifesti
 scripts/plugin-olustur.py  skill'den ayrı plugin paketi üretici
 examples/spec.ornek.json   örnek spec (placeholder anahtarlar)
 tests/              çevrimdışı birim testleri
+CHANGELOG.md        sürüm notları
 ```
 
 ## Gereksinimler
@@ -67,7 +68,8 @@ tests/              çevrimdışı birim testleri
   yapılır. Ayarlar → Gelişmiş'te diğer uygulamalarla iletişim / yerel API
   seçeneği açık olmalıdır.
 - **WordCraft CLI** (test edilen: 0.22.0) `PATH`'te veya `WORDCRAFT_CLI`
-  değişkeninde olmalıdır.
+  değişkeninde olmalıdır. WordCraft CLI yoksa `doctor`, `stil-kur` ve
+  `validate` (iç denetim) çalışır; `build` ve `refresh` çalışmaz.
 - Zotero `styles/` klasöründe `isnad-dipnotlu.csl` bulunmalıdır; yoksa
   `isnad-atif stil-kur` gömülü kopyayı kurar (ya da Zotero'nun stil
   deposundan eklenir).
@@ -105,6 +107,7 @@ isnad-atif doctor       # Zotero API, stil, WordCraft, citeproc, locale denetimi
 isnad-atif doctor
 cp examples/spec.ornek.json spec.json   # gerçek itemKey'lerle düzenleyin
 isnad-atif build spec.json cikti.docx --font-duzelt
+isnad-atif build spec.json cikti.docx --force   # var olan çıktının üzerine yaz
 isnad-atif validate cikti.docx
 isnad-atif refresh cikti.docx            # mevcut alanları Zotero'da yeniden biçimlendirir
 ```
@@ -145,13 +148,48 @@ Eski kısa kullanım da desteklenir: `isnad-atif spec.json cikti.docx`.
 | Komut | Görev |
 |---|---|
 | `isnad-atif doctor` | Python, citeproc-py, gömülü varlıklar, Zotero dizini/API, stil, WordCraft CLI denetimi |
-| `isnad-atif build <spec> <cikti.docx>` | Canlı Zotero alanlı yeni belge üretir (üretim sonunda alanları doğrular) |
+| `isnad-atif build <spec> <cikti.docx>` | Canlı Zotero alanlı yeni belge üretir; var olan çıktıyı varsayılan olarak ezmez (üretim sonunda alanları doğrular) |
 | `isnad-atif refresh <dosya.docx>` | Mevcut Zotero alanlı belgeyi Zotero'da yeniden biçimlendirir |
 | `isnad-atif validate <dosya.docx>` | Alan sayıları, stil ve `ZOTERO_PREF` tercihini denetler |
 | `isnad-atif stil-kur [--force]` | Gömülü `isnad-dipnotlu.csl`'yi Zotero `styles/` klasörüne kurar |
 
 `build` seçenekleri: `--font-duzelt` (Aptos → Times New Roman/Cambria),
-`--atla-dogrulama` (`wordcraft-cli validate` adımını atlar).
+`--force` (var olan çıktının üzerine yazar), `--atla-dogrulama`
+(`wordcraft-cli validate` adımını atlar).
+
+### Durumlar ve çıkış kodları
+
+| Durum | `doctor` | `build` | `refresh` | `validate` | `stil-kur` |
+|---|---|---|---|---|---|
+| Hazır | 0 | 0 | 0 | 0 | 0 |
+| Zotero veri dizini yok | 1 | 1 | 1 | çalışır | 1 |
+| Zotero kapalı | 1 (API) | 1 | 1 | çalışır | çalışır |
+| citeproc-py yok | 1 | 1 (render) | çalışır | iç denetim | çalışır |
+| WordCraft CLI yok | 1 | 1 | 1 | iç denetim 0 + uyarı | çalışır |
+| `isnad-dipnotlu.csl` yok | 1 | 1 | 1 | alanlara göre | kurar |
+| Zotero'daki stil farklı | 0 + uyarı | 0/1 + uyarı | 0/1 + uyarı | — | `--force` yoksa 1 |
+| Çıktı zaten var | — | 1 (`--force` yoksa) | günceller | — | — |
+| Spec geçersiz / itemKey yok | — | 1 | — | — | — |
+
+- `--atla-dogrulama` yalnız dış `wordcraft-cli validate` adımını atlar; iç alan,
+  tercih ve locale denetimi her zaman çalışır.
+- `build`, `--force` yoksa var olan çıktıyı ezmez. `refresh` mevcut belgeyi
+  yerinde günceller.
+- `build` WordCraft yazımından sonra `zotero refresh` veya doğrulamada
+  başarısız olursa süreç 1 ile biter; oluşan `.docx` önbellek alanlarıyla
+  diskte kalır (inceleme/onarım için).
+- `stil-kur`, Zotero veri dizini yoksa 1 döner; farklı bir stil varsa
+  `--force` olmadan dokunmaz ve 1 döner. Kurulumdan sonra Zotero açıksa
+  yeniden başlatın.
+- Zotero kapalıyken `validate` mevcut `.docx` üzerinde çalışır; `doctor` API
+  hatasını raporlar, `build`/`refresh` çalışmaz.
+- WordCraft CLI yokken `build`/`refresh` çalışmaz; `validate` iç denetimi
+  geçerse 0 döner ve dış doğrulamanın atlandığını uyarı olarak yazar.
+- `citeproc-py` yokken `doctor` 1 döner; `build` render aşamasında
+  `citeproc-py kurulu değil` hatası verir; `refresh`, `validate` (iç) ve
+  `stil-kur` çalışır.
+- `doctor`, Zotero'daki stil gömülü kopyadan farklıysa uyarı verir; son biçim
+  Zotero'nun kendi stiliyle üretilir. Güncellemek için `stil-kur --force`.
 
 ### Ortam değişkenleri
 
@@ -174,18 +212,27 @@ içerir). CLI kurulu olduğunda ajan `isnad-atif doctor` ve
 üretmek için:
 
 ```bash
-python scripts/plugin-olustur.py ../zotero-atif-plugin --surum 0.1.0
+python scripts/plugin-olustur.py ../zotero-atif-plugin --surum 0.2.0
 ```
 
 ## Sınırlar
 
-- `build` sıfırdan yeni `.docx` üretir; mevcut bir belgenin üzerine yazmaz.
-  Mevcut Zotero alanlı belgeyi güncellemek için `refresh` kullanılır.
+- `build` sıfırdan yeni `.docx` üretir; var olan çıktının üzerine yazmaz.
+  Bilinçli üzerine yazma için `--force` gerekir. Mevcut Zotero alanlı belgeyi
+  güncellemek için `refresh` kullanılır.
 - Zotero kapalıyken canlı alan doğrulaması/refresh çalışmaz; kalan alan
-  kodları önbellek metnini korur.
-- WordCraft CLI yoksa `.docx` üretimi yapılmaz.
+  kodları önbellek metnini korur. `validate` ve `stil-kur` Zotero'ya ihtiyaç
+  duymaz.
+- WordCraft CLI yoksa `.docx` üretimi yapılmaz; `doctor`, `stil-kur` ve iç
+  `validate` yine çalışır.
 - Yalnız `isnad-dipnotlu` stili desteklenir.
 - Kütüphane verisi, `itemKey`'ler, belgeler ve PDF'ler depoya dâhil değildir.
+- Windows/macOS'ta canlı Zotero + WordCraft uçtan uca testi henüz yapılmadı;
+  yol keşfi, birim testleri ve platformdan bağımsız kod yolu hazırdır.
+
+## Sürüm notları
+
+Bkz. [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Geliştirme ve test
 

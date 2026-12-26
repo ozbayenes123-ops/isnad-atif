@@ -1,6 +1,8 @@
+import sys
 import unittest
+from unittest.mock import patch
 
-from isnad_atif.render import metinleri_uret
+from isnad_atif.render import RenderHata, metinleri_uret
 
 CSL = {
     "TESTKEY1": {
@@ -56,6 +58,12 @@ class RenderTest(unittest.TestCase):
         # Kaynakça tam künye (soyad önce)
         self.assertIn("Kaya, Süleyman", bib)
         self.assertIn("İSAR Yayınları", bib)
+
+    def test_citeproc_yoksa_anlasilir_hata(self):
+        with patch.dict(sys.modules, {"citeproc": None}):
+            with self.assertRaises(RenderHata) as ctx:
+                metinleri_uret(["TESTKEY1"], CSL, SPEC)
+        self.assertIn("citeproc", str(ctx.exception))
 
 
 if __name__ == "__main__":

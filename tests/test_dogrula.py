@@ -8,12 +8,13 @@ from isnad_atif import dogrula
 
 
 def _docx_yaz(yol: Path, *, stil: str = "http://www.zotero.org/styles/isnad-dipnotlu",
-              kaynakca: bool = True, atif_sayisi: int = 1, parca_boyu: int = 20):
+              kaynakca: bool = True, atif_sayisi: int = 1, parca_boyu: int = 20,
+              locale: str = "tr-TR"):
     tercih = (
         '<data data-version="3" zotero-version="10.0.10"><session id="ABCDEFGH"/>'
-        '<style id="%s" locale="tr-TR" hasBibliography="1" '
+        '<style id="%s" locale="%s" hasBibliography="1" '
         'bibliographyStyleHasBeenSet="1"/><prefs><pref name="noteType" value="1"/>'
-        '</prefs></data>' % stil
+        '</prefs></data>' % (stil, locale)
     )
     parcali = [tercih[i:i + parca_boyu] for i in range(0, len(tercih), parca_boyu)]
     props = "".join(
@@ -52,6 +53,7 @@ class DogrulaTest(unittest.TestCase):
             self.assertEqual(ozet["atif_alani"], 2)
             self.assertEqual(ozet["dipnot_ref"], 2)
             self.assertEqual(ozet["kaynakca_alani"], 1)
+            self.assertTrue(ozet["tercih_sirali"])
 
     def test_gecerli_belge(self):
         with tempfile.TemporaryDirectory() as d:
@@ -66,6 +68,14 @@ class DogrulaTest(unittest.TestCase):
             _docx_yaz(yol, stil="http://www.zotero.org/styles/baska")
             with self.assertRaises(dogrula.DogrulamaHata):
                 dogrula.belge_dogrula(yol, beklenen_dipnot=1)
+
+    def test_yanlis_locale_hata(self):
+        with tempfile.TemporaryDirectory() as d:
+            yol = Path(d) / "a.docx"
+            _docx_yaz(yol, locale="en-US")
+            with self.assertRaises(dogrula.DogrulamaHata) as ctx:
+                dogrula.belge_dogrula(yol, beklenen_dipnot=1)
+            self.assertIn("locale", str(ctx.exception))
 
     def test_kaynakca_beklenmedi_halde_var(self):
         with tempfile.TemporaryDirectory() as d:

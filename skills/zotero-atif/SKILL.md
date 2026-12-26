@@ -94,6 +94,9 @@ isnad-atif doctor
 isnad-atif build spec.json cikti.docx --font-duzelt
 ```
 
+`build`, var olan bir çıktı dosyasını varsayılan olarak **ezmez**; bilinçli
+üzerine yazma için `--force` gerekir. Yeni dosya adı tercih edilir.
+
 `build` sırayla: Zotero API'sinden CSL JSON + sqlite'tan sayısal itemID →
 citeproc-py ile ön metin → WordCraft komutlarını iki fazlı yazar (gövde +
 kaynakça alanı, sonra dipnotlar) → `ZOTERO_PREF_*` tercihlerini gömer →
@@ -107,7 +110,8 @@ kaynakça alanı, sonra dipnotlar) → `ZOTERO_PREF_*` tercihlerini gömer →
   paragraflarda mı? Belgenin sonunda yığılmış mı?
 - **Alanlar:** `isnad-atif validate cikti.docx` → dipnot başvurusu = Zotero
   atıf alanı sayısı, kaynakça alanı beklenen sayıda, stil
-  `http://www.zotero.org/styles/isnad-dipnotlu`, locale `tr-TR`.
+  `http://www.zotero.org/styles/isnad-dipnotlu`, locale `tr-TR`, tercih
+  parçaları eksiksiz.
 - **Görsel:** `wordcraft-cli render cikti.docx sayfa1.png --page 1 --scale 2`
   ile ilk sayfayı çiz ve gözle bak — italik dergi/kitap adları geliyor mu,
   gövde düz mü.

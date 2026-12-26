@@ -1,7 +1,9 @@
 # Kurulum ve taşınabilirlik
 
-`isnad-atif` Linux, macOS ve Windows'ta aynı komutla çalışır. Platforma özgü
-yolları kendisi keşfeder; gerekirse ortam değişkeniyle geçersiz kılınsın.
+`isnad-atif` Linux, macOS ve Windows için taşınabilir yazıldı; platforma özgü
+yolları kendisi keşfeder, gerekirse ortam değişkeniyle geçersiz kılınır.
+Linux'ta canlı uçtan uca test edildi; Windows/macOS'ta canlı Zotero + WordCraft
+testi henüz yapılmadı (yol keşfi ve birim testleri platformdan bağımsız).
 
 ## Gereksinimler
 
@@ -9,6 +11,9 @@ yolları kendisi keşfeder; gerekirse ortam değişkeniyle geçersiz kılınsın
 - Zotero (test: 10.0.10) — açık olmalı, yerel API etkin olmalı
 - WordCraft CLI (test: 0.22.0) — PATH'te veya `WORDCRAFT_CLI`
 - Zotero `styles/` klasöründe `isnad-dipnotlu.csl`
+
+WordCraft CLI yoksa `build`/`refresh` çalışmaz; `doctor`, `stil-kur` ve iç
+`validate` yine çalışır. Ayrıntılı durum tablosu README'dedir.
 
 ## Varsayılan yollar ve ortam değişkenleri
 
@@ -46,9 +51,10 @@ klasörüne kurmak için:
 isnad-atif stil-kur
 ```
 
-Zotero'da farklı bir `isnad-dipnotlu.csl` varsa komut üzerine yazmaz;
-`--force` gerekir. Alternatif olarak Zotero → Ayarlar → Alıntı → Stiller
-bölümünden `isnad-dipnotlu` seçilebilir.
+Zotero'da farklı bir `isnad-dipnotlu.csl` varsa komut üzerine yazmaz,
+çıkış kodu 1 döner; `--force` gerekir. Alternatif olarak Zotero → Ayarlar →
+Alıntı → Stiller bölümünden `isnad-dipnotlu` seçilebilir. Zotero açıksa
+stil listesinin yenilenmesi için yeniden başlatın.
 
 ## citeproc-py ve tr-TR locale
 
@@ -86,8 +92,9 @@ uv run python -m unittest discover -s tests -v
 
 Alan kodundaki `uris` şu biçimdedir:
 `http://zotero.org/users/local/<kütüphane>/items/<KEY>`. `<kütüphane>` değeri
-Zotero'nun yerel kullanıcı kimliğidir ve motor bunu CSL JSON'un `id`
-alanından kendisi türetir — elle ayarlanması gerekmez.
+Zotero `zotero.sqlite` içindeki `settings` tablosundan (`localUserKey`)
+okunur; kayıt kendi CSL `id` URI'sini taşıyorsa (ör. grup kütüphanesi) onun
+tabanı kullanılır — elle ayarlanması gerekmez.
 
 ## Agent Plugins paketi
 
@@ -95,7 +102,7 @@ alanından kendisi türetir — elle ayarlanması gerekmez.
 için:
 
 ```bash
-python scripts/plugin-olustur.py ../zotero-atif-plugin --surum 0.1.0
+python scripts/plugin-olustur.py ../zotero-atif-plugin --surum 0.2.0
 ```
 
 Bu komut hedef klasöre `plugin.json` (Agent Plugins 1.0.0) ve

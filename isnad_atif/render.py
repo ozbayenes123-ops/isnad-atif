@@ -12,17 +12,6 @@ from importlib.resources import as_file, files
 from pathlib import Path
 from typing import Any
 
-import citeproc
-from citeproc import (
-    Citation,
-    CitationItem,
-    CitationStylesBibliography,
-    CitationStylesStyle,
-    formatter,
-)
-from citeproc.source import Locator
-from citeproc.source.json import CiteProcJSON
-
 from . import LOCALE, STIL
 from .spec import atif_ogeleri
 
@@ -46,6 +35,7 @@ def locale_kur() -> Path:
     Paket dizini yazılamıyorsa mevcut locale'lerin bağlandığı geçici bir dizin
     kullanılır; her iki durumda da çağıran tarafın ayrıca ayar yapması gerekmez.
     """
+    import citeproc
     from citeproc import frontend as _frontend
 
     hedef_dizin = Path(str(citeproc.LOCALES_PATH))
@@ -79,9 +69,20 @@ def metinleri_uret(
     """Belge sırasına göre dipnot ve kaynakça metinlerini döndürür."""
     if not anahtarlar:
         raise RenderHata("Atıf anahtarı yok.")
-    locale_kur()
 
     try:
+        import citeproc  # noqa: F401
+        from citeproc import (
+            Citation,
+            CitationItem,
+            CitationStylesBibliography,
+            CitationStylesStyle,
+            formatter,
+        )
+        from citeproc.source import Locator
+        from citeproc.source.json import CiteProcJSON
+
+        locale_kur()
         with as_file(_veri_yolu("%s.csl" % STIL)) as stil_dosyasi:
             with warnings.catch_warnings():
                 warnings.filterwarnings(
@@ -116,6 +117,8 @@ def metinleri_uret(
                         bib.register(cit)
                         cite_metin[n] = str(bib.cite(cit, lambda x: None))
                 bib_metin = " ".join(str(e) for e in bib.bibliography())
+    except ImportError as exc:
+        raise RenderHata("citeproc-py kurulu değil: %s" % exc) from exc
     except Exception as exc:
         raise RenderHata("Atıf metni üretilemedi: %s" % exc) from exc
     return cite_metin, bib_metin

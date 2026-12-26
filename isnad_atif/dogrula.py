@@ -6,6 +6,8 @@ import re
 import zipfile
 from pathlib import Path
 
+from . import LOCALE
+
 
 class DogrulamaHata(RuntimeError):
     """Belge beklenen Zotero alan yapısında değil."""
@@ -29,8 +31,8 @@ def _tercihleri_birlestir(custom_xml: str) -> tuple[list[str], str]:
 
 def ozetle(dosya: Path | str) -> dict:
     dosya = Path(dosya)
-    if not dosya.exists():
-        raise DogrulamaHata("Dosya bulunamadı: %s" % dosya)
+    if not dosya.is_file():
+        raise DogrulamaHata("Dosya bulunamadı ya da dosya değil: %s" % dosya)
     try:
         with zipfile.ZipFile(dosya) as z:
             isimler = set(z.namelist())
@@ -57,6 +59,7 @@ def ozetle(dosya: Path | str) -> dict:
         "stil_id": stil_eslesme.group(1) if stil_eslesme else None,
         "locale": locale_eslesme.group(1) if locale_eslesme else None,
         "tercih_sayisi": len(sirali),
+        "tercih_sirali": bool(sirali) and sirali == list(range(1, len(sirali) + 1)),
     }
 
 
@@ -72,6 +75,15 @@ def belge_dogrula(
     if not stil.endswith("/isnad-dipnotlu"):
         hatalar.append(
             "Belge tercihi isnad-dipnotlu değil (bulunan: %r)." % ozet["stil_id"]
+        )
+    if (ozet["locale"] or "").lower() != LOCALE.lower():
+        hatalar.append(
+            "Belge locale'i %s değil (bulunan: %r)." % (LOCALE, ozet["locale"])
+        )
+    if ozet["tercih_sayisi"] and not ozet["tercih_sirali"]:
+        hatalar.append(
+            "ZOTERO_PREF parçaları eksik ya da sırasız (bulunan: %d parça)."
+            % ozet["tercih_sayisi"]
         )
     if ozet["atif_alani"] == 0:
         hatalar.append("Hiç Zotero atıf alanı yok.")

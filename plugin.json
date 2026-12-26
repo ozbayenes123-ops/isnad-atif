@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "zotero-atif",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Zotero kütüphanesindeki kaynakları WordCraft belgesine İSNAD 2. Edisyon dipnotu ve kaynakça olarak, canlı Zotero alanı şeklinde yerleştirir.",
   "keywords": [
     "zotero",

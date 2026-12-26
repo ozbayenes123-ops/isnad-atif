@@ -4,10 +4,8 @@ from __future__ import annotations
 import html
 import json
 import os
-import random
 import re
 import secrets
-import shutil
 import string
 import subprocess
 import tempfile
@@ -32,6 +30,12 @@ def _rastgele(n: int = 8) -> str:
     return "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(n))
 
 
+def _metin_ekle(cmds: list[dict], metin: str) -> None:
+    """Boş metin için WordCraft'a gereksiz text.insert göndermez."""
+    if metin:
+        cmds.append({"command": "text.insert", "params": {"text": metin}})
+
+
 def atif_alani(
     ogeler: list[tuple[str, str | None]],
     metin: str,
@@ -48,9 +52,17 @@ def atif_alani(
         # item'ları URI'den yeniden okuduğu için bunlar gerekmiyor.
         d.pop("abstract", None)
         d.pop("language", None)
+        # Kayıt kendi URI tabanını taşıyorsa (ör. grup kütüphanesi) onu kullan;
+        # BetterBibTeX citation-key döndürdüğünde varsayılan tabana düş.
+        ham_id = csl[k].get("id")
+        taban = (
+            ham_id.rsplit("/items/", 1)[0]
+            if isinstance(ham_id, str) and "/items/" in ham_id
+            else uri_tabani
+        )
         item = {
             "id": ids[k],
-            "uris": ["%s/items/%s" % (uri_tabani, k)],
+            "uris": ["%s/items/%s" % (taban, k)],
             "itemData": d,
         }
         if sayfa:
@@ -83,7 +95,7 @@ def komutlari_uret(
     blok = 0
     plan: list[tuple[int, int, list[tuple[str, str | None]]]] = []
 
-    cmds.append({"command": "text.insert", "params": {"text": spec["baslik"]}})
+    _metin_ekle(cmds, spec["baslik"])
     cmds.append({"command": "para.style", "params": {"style": "Title"}})
     blok += 1
     ilk = False
@@ -93,12 +105,12 @@ def komutlari_uret(
             cmds.append({"command": "text.newParagraph"})
         ilk = False
         if oge["tip"] == "h1":
-            cmds.append({"command": "text.insert", "params": {"text": oge["metin"]}})
+            _metin_ekle(cmds, oge["metin"])
             cmds.append({"command": "para.style", "params": {"style": "Heading 1"}})
             blok += 1
             continue
         tam = "".join(p["t"] for p in oge["parcalar"] if "t" in p)
-        cmds.append({"command": "text.insert", "params": {"text": tam}})
+        _metin_ekle(cmds, tam)
         cmds.append({"command": "para.style", "params": {"style": "Normal"}})
         off = 0
         for p in oge["parcalar"]:
@@ -111,12 +123,7 @@ def komutlari_uret(
     # Kaynakça gövdede, dipnotlardan önce; dergi yazılarında kapatılabilir.
     if spec.get("kaynakca", True):
         cmds.append({"command": "text.newParagraph"})
-        cmds.append(
-            {
-                "command": "text.insert",
-                "params": {"text": spec.get("kaynakcaBasligi", "Kaynakça")},
-            }
-        )
+        _metin_ekle(cmds, spec.get("kaynakcaBasligi", "Kaynakça"))
         cmds.append({"command": "para.style", "params": {"style": "Heading 1"}})
         cmds.append({"command": "text.newParagraph"})
         cmds.append(
@@ -152,6 +159,50 @@ def komutlari_uret(
     return cmds, blok, len(plan)
 
 
+def _tercih_parcalari(veri: str, mevcut_pidler: list[int]) -> str:
+    ilk_pid = max(mevcut_pidler, default=1) + 1
+    parcalar = []
+    for sira, baslangic in enumerate(range(0, len(veri), 255), start=1):
+        parcalar.append(
+            '<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" '
+            'pid="%d" name="ZOTERO_PREF_%d"><vt:lpwstr>%s</vt:lpwstr></property>'
+            % (
+                ilk_pid + sira - 1,
+                sira,
+                html.escape(veri[baslangic : baslangic + 255], quote=True),
+            )
+        )
+    return "".join(parcalar)
+
+
+def _icerik_tipi_ekle(metin: str) -> str:
+    if re.search(r'<Override\b[^>]*PartName="/docProps/custom\.xml"', metin):
+        return metin
+    if "</Types>" not in metin:
+        raise WordcraftHata("[Content_Types].xml geçersiz.")
+    return metin.replace(
+        "</Types>",
+        '<Override PartName="/docProps/custom.xml" '
+        'ContentType="application/vnd.openxmlformats-officedocument.'
+        'custom-properties+xml"/></Types>',
+    )
+
+
+def _iliski_ekle(metin: str) -> str:
+    if "relationships/custom-properties" in metin:
+        return metin
+    if "</Relationships>" not in metin:
+        raise WordcraftHata("_rels/.rels geçersiz.")
+    mevcut = [int(x) for x in re.findall(r'Id="rId(\d+)"', metin)]
+    rid = max(mevcut, default=0) + 1
+    return metin.replace(
+        "</Relationships>",
+        '<Relationship Id="rId%d" Type="http://schemas.openxmlformats.org/'
+        'officeDocument/2006/relationships/custom-properties" '
+        'Target="docProps/custom.xml"/></Relationships>' % rid,
+    )
+
+
 def belge_tercihleri_yaz(
     dosya: Path | str,
     stil_adi: str = STIL,
@@ -161,7 +212,8 @@ def belge_tercihleri_yaz(
 
     Zotero bazen refresh sırasında boş <style id=""> yazabilir; belgeye
     tercihleri önceden gömmek Belge Tercihleri penceresini engeller ve stili
-    kalıcı kılar.
+    kalıcı kılar. WordCraft boş şablonda `docProps/custom.xml` üretmez; bu
+    durumda gerekli OOXML parçasını ve ilişkilerini burada oluştururuz.
     """
     dosya = Path(dosya)
     surum = (zotero_surum or ZOTERO_SURUM_VARSAYILAN).strip() or ZOTERO_SURUM_VARSAYILAN
@@ -175,36 +227,61 @@ def belge_tercihleri_yaz(
         '<pref name="automaticJournalAbbreviations" value="true"/>'
         '<pref name="noteType" value="1"/></prefs></data>'
     ) % (surum, _rastgele(), stil_adi)
+    kok = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/'
+        '2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/'
+        'officeDocument/2006/docPropsVTypes">'
+    )
 
     gecici = dosya.with_name(dosya.name + ".pref.tmp")
     try:
         with zipfile.ZipFile(dosya) as zin, zipfile.ZipFile(
             gecici, "w", zipfile.ZIP_DEFLATED
         ) as zout:
+            isimler = set(zin.namelist())
+            if "[Content_Types].xml" not in isimler or "_rels/.rels" not in isimler:
+                raise WordcraftHata(
+                    "WordCraft çıktısında [Content_Types].xml veya _rels/.rels yok."
+                )
+            if "docProps/custom.xml" in isimler:
+                custom = zin.read("docProps/custom.xml").decode("utf-8")
+            else:
+                custom = kok + "</Properties>"
+            custom = re.sub(
+                r'<property[^>]*name="ZOTERO_PREF_\d+".*?</property>',
+                "",
+                custom,
+                flags=re.S,
+            )
+            mevcut_pidler = [
+                int(p)
+                for p in re.findall(r'<property\b[^>]*\bpid="(\d+)"', custom)
+            ]
+            parcalar = _tercih_parcalari(veri, mevcut_pidler)
+            if "</Properties>" in custom:
+                custom = custom.replace("</Properties>", parcalar + "</Properties>")
+            elif custom.rstrip().endswith("/>"):
+                custom = custom.rstrip()[:-2] + ">" + parcalar + "</Properties>"
+            else:
+                raise WordcraftHata("docProps/custom.xml geçersiz: </Properties> yok.")
+
             for info in zin.infolist():
                 data = zin.read(info.filename)
-                if info.filename == "docProps/custom.xml":
-                    metin = data.decode("utf-8")
-                    metin = re.sub(
-                        r'<property[^>]*name="ZOTERO_PREF_\d+".*?</property>',
-                        "",
-                        metin,
-                        flags=re.S,
-                    )
-                    parcalar = "".join(
-                        '<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" '
-                        'pid="%d" name="ZOTERO_PREF_%d"><vt:lpwstr>%s</vt:lpwstr></property>'
-                        % (i + 2, i + 1, html.escape(veri[i : i + 255], quote=True))
-                        for i in range(0, len(veri), 255)
-                    )
-                    metin = metin.replace("</Properties>", parcalar + "</Properties>")
-                    data = metin.encode("utf-8")
+                if info.filename == "[Content_Types].xml":
+                    data = _icerik_tipi_ekle(data.decode("utf-8")).encode("utf-8")
+                elif info.filename == "_rels/.rels":
+                    data = _iliski_ekle(data.decode("utf-8")).encode("utf-8")
+                elif info.filename == "docProps/custom.xml":
+                    data = custom.encode("utf-8")
                 zout.writestr(info, data)
-        shutil.move(str(gecici), str(dosya))
-    except KeyError as exc:
-        raise WordcraftHata(
-            "WordCraft çıktısında docProps/custom.xml bulunamadı: %s" % exc
-        ) from exc
+            if "docProps/custom.xml" not in isimler:
+                zout.writestr("docProps/custom.xml", custom)
+        os.replace(gecici, dosya)
+    except WordcraftHata:
+        raise
+    except (KeyError, UnicodeDecodeError, zipfile.BadZipFile) as exc:
+        raise WordcraftHata("Belge tercihleri yazılamadı: %s" % exc) from exc
     finally:
         if gecici.exists():
             try:
@@ -234,14 +311,25 @@ def font_duzelt(
                     except UnicodeDecodeError:
                         zout.writestr(info, data)
                         continue
-                    yeni = metin.replace("Aptos Display", font_head).replace(
-                        "Aptos", font_body
+                    # Yalnız font adı özniteliklerini değiştir; gövde metnindeki
+                    # "Aptos" kelimesine dokunma.
+                    yeni = re.sub(
+                        r'(\b[A-Za-z:]+=")Aptos Display(")',
+                        lambda m: m.group(1) + font_head + m.group(2),
+                        metin,
+                    )
+                    yeni = re.sub(
+                        r'(\b[A-Za-z:]+=")Aptos(")',
+                        lambda m: m.group(1) + font_body + m.group(2),
+                        yeni,
                     )
                     if yeni != metin:
                         degisen.append(info.filename)
                         data = yeni.encode("utf-8")
                 zout.writestr(info, data)
-        shutil.move(str(gecici), str(dosya))
+        os.replace(gecici, dosya)
+    except zipfile.BadZipFile as exc:
+        raise WordcraftHata("Font düzeltmesi için .docx okunamadı: %s" % exc) from exc
     finally:
         if gecici.exists():
             try:
@@ -267,12 +355,20 @@ def _calistir(wc: str, args: list[str], timeout: int = 900) -> subprocess.Comple
         raise WordcraftHata(
             "WordCraft CLI zaman aşımına uğradı (%s): %s" % (timeout, " ".join(args[:3]))
         ) from exc
+    except OSError as exc:
+        raise WordcraftHata("WordCraft CLI çalıştırılamadı: %s" % exc) from exc
 
 
 def _cikti_ozeti(p: subprocess.CompletedProcess, adim: str) -> None:
     if p.returncode != 0:
         ayrinti = (p.stderr or p.stdout or "").strip()[:400]
         raise WordcraftHata("%s başarısız (exit=%s): %s" % (adim, p.returncode, ayrinti))
+
+
+def validate_belge(wc: str, dosya: Path | str) -> tuple[int, str]:
+    """`wordcraft-cli validate` çalıştırır; (exit kodu, özet) döndürür."""
+    p = _calistir(wc, ["validate", str(dosya)], timeout=300)
+    return p.returncode, (p.stdout or p.stderr or "").strip()
 
 
 def info_al(wc: str, dosya: Path | str) -> dict:
@@ -297,8 +393,16 @@ def belge_uret(
     font_duzelt_uygula: bool = False,
     font_body: str = "Times New Roman",
     font_head: str = "Cambria",
+    uzerine_yaz: bool = False,
 ) -> dict:
     """Spec'ten canlı Zotero alanlı .docx üretir ve doğrulama özetini döndürür."""
+    hedef = Path(cikti).expanduser().resolve()
+    if hedef.exists() and not uzerine_yaz:
+        raise WordcraftHata(
+            "Çıktı dosyası zaten var: %s\n"
+            "Bilinçli olarak üzerine yazmak için --force kullanın." % hedef
+        )
+
     anahtarlar = anahtarlari_cikar(spec)
     durum = api_durumu(api_url)
     if not durum["ok"]:
@@ -312,7 +416,6 @@ def belge_uret(
     )
     print("blok: %d | dipnot: %d | komut: %d" % (blok, dipnot, len(cmds)))
 
-    hedef = Path(cikti).expanduser().resolve()
     hedef.parent.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory(prefix="isnad-atif-") as gecici:
@@ -361,8 +464,8 @@ def belge_uret(
 
 def refresh(dosya: Path | str, *, wc: str, api_url: str) -> None:
     dosya = Path(dosya).expanduser().resolve()
-    if not dosya.exists():
-        raise WordcraftHata("Dosya bulunamadı: %s" % dosya)
+    if not dosya.is_file():
+        raise WordcraftHata("Dosya bulunamadı ya da dosya değil: %s" % dosya)
     durum = api_durumu(api_url)
     if not durum["ok"]:
         raise WordcraftHata(durum["mesaj"])
