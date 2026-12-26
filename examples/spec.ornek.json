@@ -1,0 +1,21 @@
+{
+  "baslik": "Örnek Makale Başlığı",
+  "stil": "isnad-dipnotlu",
+  "kaynakcaBasligi": "Kaynakça",
+  "ogeler": [
+    {
+      "tip": "h1",
+      "metin": "1. Giriş"
+    },
+    {
+      "tip": "p",
+      "parcalar": [
+        {"t": "Konuyla ilgili ilk cümle burada yer alır. "},
+        {"c": ["ORNEK001", {"key": "ORNEK002", "sayfa": "212-213"}]},
+        {"t": " İkinci cümle aynı kaynağa tekrar dayanır. "},
+        {"c": [{"key": "ORNEK001", "sayfa": "379"}]},
+        {"t": " Atıfsız kapanış cümlesi."}
+      ]
+    }
+  ]
+}

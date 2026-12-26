@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+.venv-*/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Üretilmiş belgeler ve kişisel veriler
+*.docx
+*.doc
+*.pdf
+zotero.sqlite*
+dbcopy-*
+wc-atifici-script.json
+spec.local.json
+spec-*.local.json
+.env

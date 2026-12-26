@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "isnad-atif"
+dynamic = ["version"]
+description = "Zotero kaynaklarından WordCraft belgesine canlı İSNAD 2. Edisyon dipnotlu atıf ve kaynakça"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+authors = [{ name = "ozbayenes123-ops" }]
+keywords = ["zotero", "wordcraft", "isnad", "atıf", "dipnot", "docx"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Topic :: Text Processing :: Markup",
+]
+dependencies = [
+    "citeproc-py>=0.12.3",
+    "lxml>=4.9",
+]
+
+[project.scripts]
+isnad-atif = "isnad_atif.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/ozbayenes123-ops/isnad-atif"
+Source = "https://github.com/ozbayenes123-ops/isnad-atif"
+Issues = "https://github.com/ozbayenes123-ops/isnad-atif/issues"
+
+[tool.setuptools.dynamic]
+version = { attr = "isnad_atif.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["isnad_atif*"]
+
+[tool.setuptools.package-data]
+isnad_atif = ["data/*.csl", "data/*.xml"]
