@@ -44,12 +44,14 @@ spec.json ──> Zotero yerel API + sqlite (geçici kopya)
 
 ```
 isnad_atif/
-├── cli.py          doctor | build | refresh | validate | stil-kur
+├── cli.py          doctor | build | ekle | refresh | validate | stil-kur | latinize
 ├── paths.py        platform keşfi + ortam değişkenleri
 ├── spec.py         spec.json doğrulama, itemKey/sayfa çıkarımı
 ├── zotero.py       yerel API + sqlite geçici kopyası
 ├── render.py       citeproc-py + gömülü CSL + tr-TR locale
 ├── wordcraft.py    iki fazlı komutlar, ZOTERO_PREF_*, font düzeltme
+├── mevcut.py       var olan .docx'e canlı dipnot ekleme (ekle)
+├── latinize.py     Arapça başlıklar için İSNAD 2 Türkçe latinizasyonu
 ├── dogrula.py      alan kodu / tercih denetimi
 └── data/           isnad-dipnotlu.csl + locales-tr-TR.xml
 skills/zotero-atif/ ajan talimatı (SKILL.md + references/)
@@ -110,6 +112,9 @@ isnad-atif build spec.json cikti.docx --font-duzelt
 isnad-atif build spec.json cikti.docx --force   # var olan çıktının üzerine yaz
 isnad-atif validate cikti.docx
 isnad-atif refresh cikti.docx            # mevcut alanları Zotero'da yeniden biçimlendirir
+isnad-atif ekle mevcut.docx atama.json  # var olan metne canlı dipnot ekler
+isnad-atif latinize "مدى تأثر القانون المدني"  # Arapça başlığı latinize eder
+isnad-atif latinize --zotero --apply    # Zotero'daki Arapça başlıklar için taslak
 ```
 
 Eski kısa kullanım da desteklenir: `isnad-atif spec.json cikti.docx`.
@@ -143,15 +148,67 @@ Eski kısa kullanım da desteklenir: `isnad-atif spec.json cikti.docx`.
 - `kaynakca: false` → kaynakça alanı eklenmez (dergi yazısı kapanışı için).
 - `stil` yazılmasa da `isnad-dipnotlu` varsayılır; başka stil reddedilir.
 
+### Mevcut belgeye atıf ekleme (`ekle`)
+
+`build` sıfırdan belge üretir; `ekle` ise kullanıcının var olan `.docx` metnini
+koruyarak, metinde aranan bir ifadenin hemen ardına canlı Zotero dipnotu
+yerleştirir. Kaynakça alanı belgede varsa korunur; yoksa belgenin sonuna
+eklenir.
+
+```json
+{
+  "atamalar": [
+    {"ara": "1938'de Meclis-i Teşriî'nin kararı", "c": ["QAHZX4IZ", "K9LWD6XU"]},
+    {"ara": "25 Şubat 1981'de 67/1980 ile ilga edilmiştir", "c": ["P27CCYA9"]},
+    {"ara": "tekrar eden ifade", "kacinci": 2, "c": [{"key": "ABCD1234", "sayfa": "12"}]}
+  ]
+}
+```
+
+- `ara`: belge metninde aranacak ifade. Varsayılan olarak ilk geçiş bulunur;
+  birden çok geçişten belirli birini seçmek için `kacinci` (1 tabanlı) verilir.
+- `c`: o noktada dipnota girecek Zotero `itemKey`'leri; `build` spec'indeki
+  `c` ile aynı biçim (`{"key": "...", "sayfa": "..."}` desteklenir).
+- Atamalar belge sırasına göre otomatik dizilir; dipnot numaraları 1..n olur.
+- `isnad-atif ekle <dosya> <spec> [--cikti OUT] [--force] [--atla-dogrulama]`
+- `--cikti` verilmezse belge yerinde güncellenir; farklı çıktı için `--force`
+  var olan dosyayı ezmek için gerekir.
+- `ekle` sonunda `ZOTERO_PREF_*` tercihleri yazılır, `wordcraft-cli zotero
+  refresh` çalıştırılır, alan sayıları denetlenir ve `wordcraft-cli validate`
+  uygulanır.
+
+### Arapça başlıkların latinizasyonu (`latinize`)
+
+İSNAD 2. Edisyon'un 8. (Arapça Eser Adlarının Yazımı) ve 25. (Çeviri Yazı
+Alfabesi/Transkripsiyon) bölümleri esas alınarak Arapça yazılı başlıklar
+Türkçe latinizasyona çevrilir. Bilinen başlıklar doğrulanmış sözlükten birebir
+döner; bilinmeyen metinlerde harf eşlemesi uygulanır.
+
+```bash
+isnad-atif latinize "مدى تأثر القانون المدني الكويتي بالقانون المصري"
+isnad-atif latinize --zotero --json
+isnad-atif latinize --zotero --keys 9IBGPE7I,SQ4ZI2MG --apply
+```
+
+- `--zotero`: Zotero kütüphanesindeki Arapça yazılı başlıkları tarar.
+- `--keys`: virgülle ayrılmış itemKey listesiyle taramayı sınırlar.
+- `--apply`: Zotero güncelleme taslağını JSON olarak yazar
+  (varsayılan `zotero_latinize.json`). Zotero yerel API'si salt okunurdur;
+  taslak Zotero MCP `zotero_update_item` ile uygulanır.
+- `build` ve `ekle`, atıf verisinde Arapça yazılı başlık varsa uyarı verir.
+
 ### Komutlar
 
 | Komut | Görev |
 |---|---|
 | `isnad-atif doctor` | Python, citeproc-py, gömülü varlıklar, Zotero dizini/API, stil, WordCraft CLI denetimi |
 | `isnad-atif build <spec> <cikti.docx>` | Canlı Zotero alanlı yeni belge üretir; var olan çıktıyı varsayılan olarak ezmez (üretim sonunda alanları doğrular) |
+| `isnad-atif ekle <dosya.docx> <spec.json>` | Var olan metne canlı Zotero dipnotları ekler; kaynakça alanını korur/ekler |
 | `isnad-atif refresh <dosya.docx>` | Mevcut Zotero alanlı belgeyi Zotero'da yeniden biçimlendirir |
 | `isnad-atif validate <dosya.docx>` | Alan sayıları, stil ve `ZOTERO_PREF` tercihini denetler |
 | `isnad-atif stil-kur [--force]` | Gömülü `isnad-dipnotlu.csl`'yi Zotero `styles/` klasörüne kurar |
+| `isnad-atif latinize <metin>` | Arapça yazılı metni İSNAD 2 Türkçe latinizasyonuna çevirir |
+| `isnad-atif latinize --zotero [--keys ...] [--apply]` | Zotero'daki Arapça başlıkları tarar; `--apply` güncelleme taslağı yazar |
 
 `build` seçenekleri: `--font-duzelt` (Aptos → Times New Roman/Cambria),
 `--force` (var olan çıktının üzerine yazar), `--atla-dogrulama`

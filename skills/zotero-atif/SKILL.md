@@ -103,6 +103,50 @@ kaynakça alanı, sonra dipnotlar) → `ZOTERO_PREF_*` tercihlerini gömer →
 `wordcraft-cli zotero refresh` → isteğe bağlı font düzeltmesi → alan denetimi
 → `wordcraft-cli validate`.
 
+### 4b. Mevcut belgeye atıf ekle (`ekle`)
+
+Kullanıcının var olan `.docx` metnini koruyarak atıf eklemek için `build`
+değil `ekle` kullanılır. Spec, metinde aranacak ifade (`ara`) ile o noktaya
+girecek Zotero anahtarlarını (`c`) taşır:
+
+```json
+{
+  "atamalar": [
+    {"ara": "1938'de Meclis-i Teşriî'nin kararı", "c": ["QAHZX4IZ", "K9LWD6XU"]},
+    {"ara": "25 Şubat 1981'de 67/1980 ile ilga edilmiştir", "c": ["P27CCYA9"]}
+  ]
+}
+```
+
+```bash
+isnad-atif ekle mevcut.docx atama.json --cikti yeni.docx
+isnad-atif ekle mevcut.docx atama.json --force   # aynı dosyanın üzerine
+```
+
+- `ara` metinde bulunmalıdır; birden çok geçişten belirli birini seçmek için
+  `kacinci` (1 tabanlı) verilir.
+- Atamalar belge sırasına göre dizilir; dipnot numaraları 1..n olur.
+- Kaynakça alanı varsa korunur; yoksa belgenin sonuna eklenir.
+- `ekle` sonunda `ZOTERO_PREF_*`, `zotero refresh`, alan denetimi ve
+  `wordcraft-cli validate` çalışır.
+
+### 4c. Arapça başlıkların latinizasyonu (`latinize`)
+
+İSNAD 2. Edisyon'a göre Arapça eser ve kanun adları Türkçe latinizasyonla
+verilir. `latinize` bilinen başlıkları sözlükten, bilinmeyenleri harf
+eşlemesiyle çevirir:
+
+```bash
+isnad-atif latinize "مدى تأثر القانون المدني الكويتي بالقانون المصري"
+isnad-atif latinize --zotero --json
+isnad-atif latinize --zotero --keys 9IBGPE7I,SQ4ZI2MG --apply
+```
+
+- `--zotero` Zotero'daki Arapça yazılı başlıkları tarar.
+- `--apply` Zotero MCP `zotero_update_item` için güncelleme taslağı yazar;
+  Zotero yerel API'si salt okunurdur, taslağı MCP ile uygula.
+- `build` ve `ekle`, atıf verisinde Arapça yazılı başlık varsa uyarı verir.
+
 ### 5. Doğrula (atlamak yasak)
 
 - **Dipnot yerleşimi:** `references/alan-kodu.md` içindeki paragraf dökümü
@@ -141,7 +185,8 @@ Doğrulamadan "oldu" deme.
 - Kaynağın iddiayı gerçekten destekleyip desteklemediğinden emin değilsen: o
   cümleyi atıfsız bırak ve raporda belirt.
 - Belge kullanıcının mevcut dosyasıysa: üzerine yazmadan önce yeni adla
-  kaydet; sadece güncelleme istendiyse `isnad-atif refresh` kullan.
+  kaydet; sadece güncelleme istendiyse `isnad-atif refresh`, metne yeni atıf
+  eklenecekse `isnad-atif ekle` kullan.
 - Kullanıcı sayfa sayısı, font veya biçim belirttiyse uy; belirtmediyse
   varsayılanı kullan ve ne yaptığını söyle.
 

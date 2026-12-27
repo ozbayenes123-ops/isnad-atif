@@ -1,5 +1,30 @@
 # Değişiklikler
 
+## 0.3.0 — 2026-12-27
+
+Mevcut belgeye atıf ekleme ve Arapça başlık latinizasyonu.
+
+### Eklenenler
+
+- **`isnad-atif ekle <docx> <spec.json>`:** Var olan `.docx` metnini koruyarak
+  aranan ifadenin hemen ardına canlı Zotero dipnotu (`ZOTERO_ITEM`) ekler.
+  Atamalar belge sırasına göre dizilir; dipnot numaraları 1..n olur. Kaynakça
+  alanı varsa korunur, yoksa belgenin sonuna eklenir. `--cikti`, `--force`,
+  `--atla-dogrulama` seçenekleri vardır.
+- **`isnad-atif latinize <metin>`:** Arapça yazılı başlıkları İSNAD 2. Edisyon
+  Türkçe latinizasyonuna çevirir. Bilinen başlıklar doğrulanmış sözlükten
+  birebir döner; bilinmeyen metinlerde harf eşlemesi uygulanır.
+- **`isnad-atif latinize --zotero [--keys ...] [--json] [--apply]`:** Zotero
+  kütüphanesindeki Arapça yazılı başlıkları tarar; `--apply` ile Zotero MCP
+  `zotero_update_item` için güncelleme taslağı yazar.
+- `build` ve `ekle`, atıf verisinde Arapça yazılı başlık varsa uyarı verir.
+- `tests/test_latinize.py`, `tests/test_mevcut.py` (14 yeni test).
+
+### Not
+
+- Zotero yerel API'si salt okunurdur; latinize güncellemeleri `--apply`
+  taslağı üzerinden Zotero MCP ile uygulanır.
+
 ## 0.2.0 — 2026-12-26
 
 Genişletilmiş denetim ve sertleştirme turu.

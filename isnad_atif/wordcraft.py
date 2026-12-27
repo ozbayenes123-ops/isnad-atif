@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from . import STIL
+from . import latinize
 from .render import metinleri_uret
 from .spec import anahtarlari_cikar, atif_ogeleri
 from .zotero import api_durumu, veri_topla
@@ -410,6 +411,13 @@ def belge_uret(
     zotero_surum = durum.get("surum") or ZOTERO_SURUM_VARSAYILAN
 
     ids, csl, uri_tabani = veri_topla(anahtarlar, zotero_dizin, api_url)
+    arapca = latinize.uyar_arapca_basliklar(csl)
+    if arapca:
+        print(
+            "UYARI: Arapça yazılı başlığı olan kayıtlar: %s. "
+            "Bunları `isnad-atif latinize --zotero --apply` ile latinize edin."
+            % ", ".join(arapca)
+        )
     cite_metin, bib_metin = metinleri_uret(anahtarlar, csl, spec)
     cmds, blok, dipnot = komutlari_uret(
         spec, ids, csl, cite_metin, bib_metin, uri_tabani

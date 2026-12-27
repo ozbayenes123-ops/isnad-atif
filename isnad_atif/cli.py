@@ -12,13 +12,13 @@ from importlib.resources import as_file, files
 from pathlib import Path
 
 from . import LOCALE, STIL, __version__
-from . import dogrula, paths, wordcraft, zotero
+from . import dogrula, latinize, mevcut, paths, wordcraft, zotero
 from .render import RenderHata
 from .spec import SpecHata
 from .wordcraft import WordcraftHata
 from .zotero import ZoteroHata
 
-KOMUTLAR = ("doctor", "build", "refresh", "validate", "stil-kur")
+KOMUTLAR = ("doctor", "build", "refresh", "validate", "stil-kur", "ekle", "latinize")
 
 
 def _argv_duzelt(argv: list[str]) -> list[str]:
@@ -312,6 +312,91 @@ def cmd_validate(args: argparse.Namespace) -> int:
     return 0 if kod == 0 else 1
 
 
+def cmd_ekle(args: argparse.Namespace) -> int:
+    wc = _wc_gerekli()
+    spec_yolu = Path(args.spec).expanduser()
+    if not spec_yolu.exists():
+        raise SpecHata("Spec dosyası bulunamadı: %s" % spec_yolu)
+    try:
+        spec = json.loads(spec_yolu.read_text(encoding="utf-8"))
+    except UnicodeDecodeError as exc:
+        raise SpecHata("Spec UTF-8 değil (%s): %s" % (spec_yolu, exc)) from exc
+    except json.JSONDecodeError as exc:
+        raise SpecHata("Spec geçersiz JSON (%s): %s" % (spec_yolu, exc)) from exc
+    except OSError as exc:
+        raise SpecHata("Spec okunamadı (%s): %s" % (spec_yolu, exc)) from exc
+
+    zdir = paths.zotero_veri_dizini()
+    api = paths.zotero_api_adresi()
+    _stil_uyar(_stil_gerekli(zdir))
+    sonuc = mevcut.belge_ekle(
+        args.dosya,
+        spec,
+        wc=wc,
+        zotero_dizin=zdir,
+        api_url=api,
+        cikti=args.cikti,
+        uzerine_yaz=args.force,
+        atla_dogrulama=args.atla_dogrulama,
+    )
+    print(
+        "eklendi: %d dipnot | kaynakça alanı %s | sayfa: %s | kelime: %s"
+        % (
+            sonuc["dipnot"],
+            "eklendi" if sonuc["kaynakca_eklendi"] else "korundu",
+            sonuc["info"].get("pages"),
+            sonuc["info"].get("words"),
+        )
+    )
+    print("yazıldı: %s" % sonuc["dosya"])
+    return 0
+
+
+def cmd_latinize(args: argparse.Namespace) -> int:
+    if args.zotero:
+        api = paths.zotero_api_adresi()
+        anahtarlar = [k.strip() for k in (args.keys or "").split(",") if k.strip()]
+        kayitlar = latinize.zotero_arapca_basliklar(api, anahtarlar or None)
+        if args.json:
+            print(json.dumps(kayitlar, ensure_ascii=False, indent=2))
+        else:
+            if not kayitlar:
+                print("Arapça yazılı başlık bulunamadı.")
+            for r in kayitlar:
+                print("%s | %s" % (r["key"], r["title"]))
+                print("  -> %s" % r["latinized"])
+        if args.apply:
+            hedef = Path(args.cikti or "zotero_latinize.json").expanduser()
+            hedef.write_text(
+                json.dumps(
+                    [
+                        {
+                            "key": r["key"],
+                            "title": r["latinized"],
+                            "extra": (
+                                (r["extra"] + "\n" if r["extra"] else "")
+                                + "Orijinal Arapça başlık: " + r["title"]
+                            ),
+                        }
+                        for r in kayitlar
+                    ],
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            print(
+                "Zotero güncelleme taslağı yazıldı: %s\n"
+                "Zotero yerel API'si salt okunurdur; bu taslağı Zotero MCP "
+                "`zotero_update_item` ile uygulayın." % hedef
+            )
+        return 0
+    if not args.metin:
+        raise SpecHata("Lütfen bir metin verin ya da --zotero kullanın.")
+    print(latinize.latinize_arapca(args.metin))
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="isnad-atif",
@@ -356,6 +441,22 @@ def _parser() -> argparse.ArgumentParser:
         "--force", action="store_true", help="Farklı mevcut stil dosyasının üzerine yazar"
     )
     s.set_defaults(func=cmd_stil_kur)
+    e = alt.add_parser("ekle", help="Mevcut .docx'e canlı Zotero dipnotları ekler")
+    e.add_argument("dosya", help="mevcut .docx yolu")
+    e.add_argument("spec", help="atama spec.json yolu")
+    e.add_argument("--cikti", help="çıktı .docx yolu (varsayılan: girdinin üzerine)")
+    e.add_argument("--force", action="store_true", help="var olan çıktı dosyasının üzerine yazar")
+    e.add_argument("--atla-dogrulama", action="store_true", help="wordcraft-cli validate adımını atlar")
+    e.set_defaults(func=cmd_ekle)
+
+    l = alt.add_parser("latinize", help="Arapça yazılı başlıkları İSNAD 2 Türkçe latinizasyonuna çevirir")
+    l.add_argument("metin", nargs="?", help="Arapça yazılı metin")
+    l.add_argument("--zotero", action="store_true", help="Zotero'daki Arapça başlıkları tara")
+    l.add_argument("--keys", help="virgülle ayrılmış Zotero itemKey listesi")
+    l.add_argument("--json", action="store_true", help="JSON çıktısı")
+    l.add_argument("--apply", action="store_true", help="Zotero güncelleme taslağı yaz")
+    l.add_argument("--cikti", help="taslak JSON yolu (varsayılan: zotero_latinize.json)")
+    l.set_defaults(func=cmd_latinize)
     return p
 
 
